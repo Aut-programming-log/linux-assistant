@@ -1,0 +1,975 @@
+<!DOCTYPE html>
+<html>
+<head>
+	<meta charset="utf-8">
+	<title>Linux 助手</title>
+	<script src="js/vue.js"></script>
+	<script src="js/index.js"></script>
+	<script src="js/marked.min.js"></script>
+	<script src="js/purify.min.js"></script>
+	<script src="js/axios.min.js"></script>
+	<link href="css/index.css" rel="stylesheet" />
+	<link href="https://fonts.googleapis.com/css2?family=Google+Sans:wght@400;500;700&display=swap" rel="stylesheet">
+</head>
+<body>
+	<div id="chatApp">
+		<!-- 左侧侧边栏 -->
+		<aside class="sidebar" :class="{ collapsed: sidebarCollapsed }">
+			<div class="sidebar-header">
+				<button class="new-chat-btn" @click="createNewChat">
+					<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
+						<path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/>
+					</svg>
+					<span v-if="!sidebarCollapsed">新建对话</span>
+				</button>
+				<button class="toggle-btn" @click="sidebarCollapsed = !sidebarCollapsed">
+					<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
+						<path d="M3 18h18v-2H3v2zm0-5h18v-2H3v2zm0-7v2h18V6H3z"/>
+					</svg>
+				</button>
+			</div>
+			<div class="chat-history" v-if="!sidebarCollapsed">
+				<div 
+					v-for="chat in chatHistory" 
+					:key="chat.id" 
+					class="chat-item"
+					:class="{ active: chat.id === currentChatId }"
+					@click="switchChat(chat.id)"
+				>
+					<span class="chat-title">{{ chat.title }}</span>
+					<button class="delete-btn" @click.stop="deleteChat(chat.id)" title="删除">
+						<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+							<path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/>
+						</svg>
+					</button>
+				</div>
+				<div v-if="chatHistory.length === 0" class="no-history">
+					暂无历史记录
+				</div>
+			</div>
+		</aside>
+
+		<!-- 主内容区容器 -->
+		<div class="main-container">
+			<!-- 顶部导航 -->
+			<header class="gemini-header">
+				<div class="header-left">
+					<div class="gemini-logo">
+						<svg width="28" height="28" viewBox="0 0 100 100" fill="none">
+							<!-- Tux 企鹅 -->
+							<ellipse cx="50" cy="75" rx="30" ry="20" fill="#1a1a1a"/>
+							<ellipse cx="50" cy="50" rx="28" ry="35" fill="#1a1a1a"/>
+							<ellipse cx="50" cy="52" rx="22" ry="28" fill="#f5f5f5"/>
+							<circle cx="42" cy="38" r="6" fill="#fff"/>
+							<circle cx="58" cy="38" r="6" fill="#fff"/>
+							<circle cx="43" cy="38" r="3" fill="#1a1a1a"/>
+							<circle cx="59" cy="38" r="3" fill="#1a1a1a"/>
+							<ellipse cx="50" cy="48" rx="5" ry="3" fill="#f4a123"/>
+							<path d="M25 60 Q20 75 30 85" stroke="#f4a123" stroke-width="6" fill="none" stroke-linecap="round"/>
+							<path d="M75 60 Q80 75 70 85" stroke="#f4a123" stroke-width="6" fill="none" stroke-linecap="round"/>
+						</svg>
+						<span>Linux 助手</span>
+					</div>
+				</div>
+				<div class="header-right">
+					<input type="file" id="fileInput" ref="fileInput" multiple accept=".md" style="display:none" @change="handleFileUpload">
+					<button class="icon-btn" @click="$refs.fileInput.click()" title="上传文档">
+						<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
+							<path d="M14 2H6c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V8l-6-6zM6 20V4h7v5h5v11H6z"/>
+						</svg>
+					</button>
+					<span v-if="uploadedFiles.length" class="file-badge">{{uploadedFiles.length}}</span>
+				</div>
+			</header>
+
+			<!-- 主内容区 -->
+			<main class="gemini-main">
+				<!-- 欢迎界面 -->
+				<div v-if="messages.length <= 1 && !messages[0]?.content?.includes('正在')" class="welcome-screen">
+					<h1 class="welcome-title">
+						<span class="gradient-text">你好，有什么可以帮你的？</span>
+					</h1>
+					<div class="suggestion-cards">
+						<div class="suggestion-card" @click="useSuggestion('Linux 常用文件操作命令有哪些？')">
+							<div class="card-icon">📁</div>
+							<span>Linux 常用文件操作命令有哪些？</span>
+						</div>
+						<div class="suggestion-card" @click="useSuggestion('如何查看 Linux 系统资源占用情况？')">
+							<div class="card-icon">📊</div>
+							<span>如何查看 Linux 系统资源占用情况？</span>
+						</div>
+						<div class="suggestion-card" @click="useSuggestion('Linux 用户和权限管理怎么操作？')">
+							<div class="card-icon">🔐</div>
+							<span>Linux 用户和权限管理怎么操作？</span>
+						</div>
+						<div class="suggestion-card" @click="useSuggestion('如何在 Linux 中查找和搜索文件？')">
+							<div class="card-icon">🔍</div>
+							<span>如何在 Linux 中查找和搜索文件？</span>
+						</div>
+					</div>
+				</div>
+
+				<!-- 消息列表 -->
+				<div v-else class="messages-container" id="messages">
+					<div v-for="(msg, index) in messages" :key="index" class="message-wrapper" :class="msg.role">
+						<div class="message-avatar" v-if="msg.role === 'assistant'">
+							<svg width="24" height="24" viewBox="0 0 64 64">
+								<!-- 身体 -->
+								<ellipse cx="32" cy="38" rx="18" ry="20" fill="#ffffff"/>
+								<!-- 头部 -->
+								<circle cx="32" cy="20" r="14" fill="#ffffff"/>
+								<!-- 左眼 -->
+								<circle cx="26" cy="18" r="3" fill="#1a1a1a"/>
+								<circle cx="27" cy="17" r="1" fill="#ffffff"/>
+								<!-- 右眼 -->
+								<circle cx="38" cy="18" r="3" fill="#1a1a1a"/>
+								<circle cx="39" cy="17" r="1" fill="#ffffff"/>
+								<!-- 嘴巴 -->
+								<ellipse cx="32" cy="25" rx="4" ry="2.5" fill="#f5a623"/>
+								<!-- 左翅膀 -->
+								<ellipse cx="12" cy="40" rx="4" ry="10" fill="#f5a623" transform="rotate(-15 12 40)"/>
+								<!-- 右翅膀 -->
+								<ellipse cx="52" cy="40" rx="4" ry="10" fill="#f5a623" transform="rotate(15 52 40)"/>
+							</svg>
+						</div>
+						<div class="message-content">
+							<div class="message-text" v-html="msg.html || renderMarkDown(msg.content)"></div>
+						</div>
+						<div class="message-avatar user-avatar" v-if="msg.role === 'user'">
+							<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
+								<path d="M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z"/>
+							</svg>
+						</div>
+					</div>
+				</div>
+			</main>
+
+			<!-- 底部输入区 -->
+			<footer class="gemini-footer">
+				<div class="input-wrapper">
+					<textarea 
+						v-model="input" 
+						placeholder="输入消息..." 
+						@keydown.enter.exact.prevent="sendMessage"
+						@input="autoResize"
+						ref="inputArea"
+						rows="1"
+					></textarea>
+					<button class="send-btn" @click="sendMessage" :disabled="!input.trim()">
+						<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
+							<path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"/>
+						</svg>
+					</button>
+				</div>
+				<p class="disclaimer"></p>
+			</footer>
+		</div>
+	</div>
+</body>
+
+<script>
+new Vue({
+	el: '#chatApp',
+	data() {
+		return {
+			input: '',
+			messages: [],
+			sidebarCollapsed: false,
+			chatHistory: [],
+			currentChatId: null,
+			uploadedFiles: []
+		}
+	},
+	methods: {
+		scrollToBottom() {
+			this.$nextTick(() => {
+				const container = document.getElementById('messages');
+				if (container) {
+					container.scrollTop = container.scrollHeight;
+				}
+			});
+		},
+		renderMarkDown(text) {
+			if (!text) return '';
+			let rawHtml = marked.parse(text);
+			return DOMPurify.sanitize(rawHtml);
+		},
+		autoResize(e) {
+			const textarea = e.target;
+			textarea.style.height = 'auto';
+			textarea.style.height = Math.min(textarea.scrollHeight, 200) + 'px';
+		},
+		useSuggestion(text) {
+			this.input = text;
+			this.$refs.inputArea.focus();
+			this.sendMessage();
+		},
+		// 保存当前对话到历史记录
+		saveCurrentChat() {
+			if (this.messages.length === 0) return;
+			
+			const chatIndex = this.chatHistory.findIndex(c => c.id === this.currentChatId);
+			const firstUserMsg = this.messages.find(m => m.role === 'user');
+			const title = firstUserMsg ? firstUserMsg.content.slice(0, 20) + (firstUserMsg.content.length > 20 ? '...' : '') : '新对话';
+			
+			const chatData = {
+				id: this.currentChatId,
+				title: title,
+				messages: this.messages,
+				sessionId: sessionStorage.getItem('SESSIONID'),
+				updatedAt: Date.now()
+			};
+			
+			if (chatIndex > -1) {
+				this.$set(this.chatHistory, chatIndex, chatData);
+			} else {
+				this.chatHistory.unshift(chatData);
+			}
+			
+			this.saveChatHistoryToStorage();
+		},
+		// 保存历史记录到 localStorage
+		saveChatHistoryToStorage() {
+			localStorage.setItem('chatHistory', JSON.stringify(this.chatHistory));
+		},
+		// 从 localStorage 加载历史记录
+		loadChatHistoryFromStorage() {
+			const saved = localStorage.getItem('chatHistory');
+			if (saved) {
+				this.chatHistory = JSON.parse(saved);
+			}
+		},
+		// 创建新对话
+		async createNewChat() {
+			this.saveCurrentChat();
+			this.messages = [];
+			this.uploadedFiles = [];
+			this.currentChatId = 'chat_' + Date.now();
+			// 等待获取新的 sessionId
+			await this.getSessionId();
+		},
+		// 处理文件上传
+		handleFileUpload(e) {
+			const files = e.target.files;
+			if (!files.length) return;
+
+			let sessionId = sessionStorage.getItem('SESSIONID');
+			
+			// 如果没有 sessionId，先获取再上传
+			if (!sessionId) {
+				axios.get('http://localhost:8000/chat/session')
+					.then(result => {
+						if (result.data.code == 200) {
+							sessionStorage.setItem('SESSIONID', result.data.data);
+							this.doUpload(files, result.data.data);
+						}
+					});
+			} else {
+				this.doUpload(files, sessionId);
+			}
+			
+			e.target.value = '';
+		},
+		// 执行上传
+		doUpload(files, sessionId) {
+			const formData = new FormData();
+			for (let i = 0; i < files.length; i++) {
+				formData.append('files', files[i]);
+				this.uploadedFiles.push(files[i].name);
+			}
+
+			this.messages.push({
+				role: 'assistant',
+				content: '⏳ 正在处理文档，请稍候...'
+			});
+
+			axios.post('http://localhost:8000/chat/upload', formData, {
+				headers: {
+					'Content-Type': 'multipart/form-data',
+					'X-Chat-Session-ID': sessionId
+				}
+			}).then(res => {
+				this.messages.pop();
+				if (res.data.code === 200) {
+					this.messages.push({
+						role: 'assistant',
+						content: `✅ ${res.data.msg}，你现在可以针对文档内容进行提问了。`
+					});
+				} else {
+					this.messages.push({
+						role: 'assistant',
+						content: `❌ ${res.data.msg}`
+					});
+				}
+				this.saveCurrentChat();
+			}).catch(err => {
+				console.error(err);
+				this.messages.pop();
+				this.messages.push({
+					role: 'assistant',
+					content: '❌ 文件上传失败，请重试'
+				});
+			});
+		},
+		// 切换对话
+		switchChat(chatId) {
+			if (chatId === this.currentChatId) return;
+			
+			this.saveCurrentChat();
+			
+			const chat = this.chatHistory.find(c => c.id === chatId);
+			if (chat) {
+				this.currentChatId = chat.id;
+				this.messages = chat.messages || [];
+				sessionStorage.setItem('SESSIONID', chat.sessionId);
+				this.scrollToBottom();
+			}
+		},
+		// 删除对话
+		deleteChat(chatId) {
+			const index = this.chatHistory.findIndex(c => c.id === chatId);
+			if (index > -1) {
+				this.chatHistory.splice(index, 1);
+				this.saveChatHistoryToStorage();
+				
+				if (chatId === this.currentChatId) {
+					if (this.chatHistory.length > 0) {
+						this.switchChat(this.chatHistory[0].id);
+					} else {
+						this.createNewChat();
+					}
+				}
+			}
+		},
+		sendMessage() {
+			if (!this.input.trim()) return;
+			
+			// 检查 sessionId 是否存在
+			let sessionId = sessionStorage.getItem('SESSIONID');
+			if (!sessionId) {
+				// 如果没有 sessionId，先获取再发送
+				this.getSessionId().then(() => {
+					this.doSendMessage();
+				});
+				return;
+			}
+			this.doSendMessage();
+		},
+		doSendMessage() {
+			this.messages.push({
+				role: 'user',
+				content: this.input
+			});
+
+			const aiIndex = this.messages.push({
+				role: 'assistant',
+				content: ''
+			}) - 1;
+
+			let sessionId = sessionStorage.getItem('SESSIONID');
+			let userMsg = { "question": this.input };
+			this.input = '';
+			
+			this.$refs.inputArea.style.height = 'auto';
+
+			fetch('http://localhost:8000/chat/chat', {
+				method: 'POST',
+				headers: {
+					'Content-Type': 'application/x-www-form-urlencoded',
+					'X-Chat-Session-ID': sessionId
+				},
+				body: `messages=${encodeURIComponent(JSON.stringify(userMsg))}`
+			}).then(response => {
+				if (!response.ok) {
+					return response.json().then(err => {
+						throw new Error(err.msg || '请求失败');
+					});
+				}
+				const reader = response.body.getReader();
+				const decoder = new TextDecoder();
+				let aiContent = '';
+
+				const read = () => {
+					reader.read().then(({ done, value }) => {
+						if (done) {
+							if (!aiContent.trim()) {
+								this.$set(this.messages, aiIndex, {
+									role: 'assistant',
+									content: '抱歉，我暂时无法回答这个问题'
+								});
+							}
+							this.saveCurrentChat();
+							return;
+						}
+						aiContent += decoder.decode(value, { stream: true });
+						this.$set(this.messages, aiIndex, {
+							role: 'assistant',
+							content: aiContent
+						});
+						this.scrollToBottom();
+						read();
+					});
+				};
+				read();
+			}).catch(err => {
+				console.error(err);
+				this.$set(this.messages, aiIndex, {
+					role: 'assistant',
+					content: '网络连接失败，请稍后重试'
+				});
+				this.scrollToBottom();
+				this.saveCurrentChat();
+			});
+			this.scrollToBottom();
+		},
+		getSessionId() {
+			return axios.get('http://localhost:8000/chat/session')
+				.then(result => {
+					let data = result.data;
+					if (data.code == 200) {
+						sessionStorage.setItem('SESSIONID', data.data);
+					}
+				})
+		}
+	},
+	mounted() {
+		this.loadChatHistoryFromStorage();
+		
+		let sessionId = sessionStorage.getItem('SESSIONID');
+		if (!sessionId) {
+			this.currentChatId = 'chat_' + Date.now();
+			this.getSessionId();
+		} else {
+			// 尝试恢复上次的对话
+			if (this.chatHistory.length > 0) {
+				const lastChat = this.chatHistory[0];
+				this.currentChatId = lastChat.id;
+				this.messages = lastChat.messages || [];
+				sessionStorage.setItem('SESSIONID', lastChat.sessionId);
+			} else {
+				this.currentChatId = 'chat_' + Date.now();
+			}
+		}
+	}
+})
+</script>
+
+<style>
+* {
+	margin: 0;
+	padding: 0;
+	box-sizing: border-box;
+}
+
+body {
+	font-family: 'Google Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+	background: #131314;
+	color: #e3e3e3;
+	height: 100vh;
+	overflow: hidden;
+}
+
+#chatApp {
+	display: flex;
+	height: 100vh;
+}
+
+/* 侧边栏样式 */
+.sidebar {
+	width: 260px;
+	background: #1e1f20;
+	border-right: 1px solid #2d2d2d;
+	display: flex;
+	flex-direction: column;
+	transition: width 0.3s ease;
+}
+
+.sidebar.collapsed {
+	width: 60px;
+}
+
+.sidebar-header {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	padding: 12px;
+	border-bottom: 1px solid #2d2d2d;
+}
+
+.new-chat-btn {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: 10px 16px;
+	background: #2d2d2d;
+	border: 1px solid #3c4043;
+	border-radius: 20px;
+	color: #e3e3e3;
+	cursor: pointer;
+	font-size: 14px;
+	transition: background 0.2s;
+}
+
+.sidebar.collapsed .new-chat-btn {
+	padding: 10px;
+}
+
+.sidebar.collapsed .sidebar-header {
+	flex-direction: column;
+	gap: 8px;
+}
+
+.new-chat-btn:hover {
+	background: #3c4043;
+}
+
+.toggle-btn {
+	width: 36px;
+	height: 36px;
+	border-radius: 50%;
+	border: none;
+	background: transparent;
+	color: #9aa0a6;
+	cursor: pointer;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+}
+
+.toggle-btn:hover {
+	background: #2d2d2d;
+}
+
+.chat-history {
+	flex: 1;
+	overflow-y: auto;
+	padding: 8px;
+}
+
+.chat-item {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	padding: 12px 16px;
+	border-radius: 8px;
+	cursor: pointer;
+	transition: background 0.2s;
+	margin-bottom: 4px;
+}
+
+.chat-item:hover {
+	background: #2d2d2d;
+}
+
+.chat-item.active {
+	background: #3c4043;
+}
+
+.chat-title {
+	flex: 1;
+	font-size: 14px;
+	color: #e3e3e3;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.delete-btn {
+	width: 28px;
+	height: 28px;
+	border-radius: 50%;
+	border: none;
+	background: transparent;
+	color: #9aa0a6;
+	cursor: pointer;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	opacity: 0;
+	transition: opacity 0.2s, background 0.2s;
+}
+
+.chat-item:hover .delete-btn {
+	opacity: 1;
+}
+
+.delete-btn:hover {
+	background: #5f6368;
+	color: #e3e3e3;
+}
+
+.no-history {
+	text-align: center;
+	color: #9aa0a6;
+	font-size: 14px;
+	padding: 20px;
+}
+
+/* 主内容区容器 */
+.main-container {
+	flex: 1;
+	display: flex;
+	flex-direction: column;
+	min-width: 0;
+}
+
+/* 顶部导航 */
+.gemini-header {
+	display: flex;
+	justify-content: space-between;
+	align-items: center;
+	padding: 12px 24px;
+	border-bottom: 1px solid #2d2d2d;
+	background: #131314;
+}
+
+.header-left {
+	display: flex;
+	align-items: center;
+	gap: 16px;
+}
+
+.gemini-logo {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	font-size: 20px;
+	font-weight: 500;
+	color: #e3e3e3;
+}
+
+.icon-btn {
+	width: 40px;
+	height: 40px;
+	border-radius: 50%;
+	border: none;
+	background: transparent;
+	color: #9aa0a6;
+	cursor: pointer;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	transition: background 0.2s;
+}
+
+.icon-btn:hover {
+	background: #2d2d2d;
+}
+
+.header-right {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	position: relative;
+}
+
+.file-badge {
+	background: #8ab4f8;
+	color: #131314;
+	font-size: 12px;
+	padding: 2px 6px;
+	border-radius: 10px;
+	font-weight: 500;
+}
+
+/* 主内容区 */
+.gemini-main {
+	flex: 1;
+	overflow-y: auto;
+	padding: 0;
+}
+
+/* 欢迎界面 */
+.welcome-screen {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	height: 100%;
+	padding: 40px 20px;
+}
+
+.welcome-title {
+	font-size: 44px;
+	font-weight: 500;
+	margin-bottom: 48px;
+	text-align: center;
+}
+
+.gradient-text {
+	background: linear-gradient(90deg, #4285F4, #9B72CB, #D96570, #D96570);
+	-webkit-background-clip: text;
+	-webkit-text-fill-color: transparent;
+	background-clip: text;
+}
+
+.suggestion-cards {
+	display: grid;
+	grid-template-columns: repeat(2, 1fr);
+	gap: 12px;
+	max-width: 600px;
+	width: 100%;
+	padding: 0 20px;
+}
+
+.suggestion-card {
+	background: #1e1f20;
+	border: 1px solid #3c4043;
+	border-radius: 16px;
+	padding: 16px;
+	cursor: pointer;
+	transition: all 0.2s;
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+}
+
+.suggestion-card:hover {
+	background: #2d2d2d;
+	border-color: #5f6368;
+}
+
+.card-icon {
+	font-size: 24px;
+}
+
+.suggestion-card span {
+	font-size: 14px;
+	color: #bdc1c6;
+	line-height: 1.4;
+}
+
+/* 消息列表 */
+.messages-container {
+	max-width: 800px;
+	margin: 0 auto;
+	padding: 24px 20px;
+}
+
+.message-wrapper {
+	display: flex;
+	gap: 16px;
+	margin-bottom: 32px;
+	animation: fadeIn 0.3s ease;
+}
+
+.message-wrapper.user {
+	flex-direction: row-reverse;
+}
+
+@keyframes fadeIn {
+	from { opacity: 0; transform: translateY(10px); }
+	to { opacity: 1; transform: translateY(0); }
+}
+
+.message-avatar {
+	width: 32px;
+	height: 32px;
+	border-radius: 50%;
+	background: #1e1f20;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	flex-shrink: 0;
+}
+
+.user-avatar {
+	background: #8ab4f8;
+	color: #131314;
+}
+
+.message-content {
+	flex: 1;
+	max-width: calc(100% - 48px);
+}
+
+.message-wrapper.user .message-content {
+	display: flex;
+	justify-content: flex-end;
+}
+
+.message-text {
+	line-height: 1.7;
+	font-size: 16px;
+	color: #e3e3e3;
+}
+
+.message-wrapper.user .message-text {
+	background: #2d2d2d;
+	padding: 12px 18px;
+	border-radius: 20px;
+	border-bottom-right-radius: 4px;
+}
+
+/* Markdown 样式 */
+.message-text p {
+	margin-bottom: 12px;
+}
+
+.message-text p:last-child {
+	margin-bottom: 0;
+}
+
+.message-text pre {
+	background: #1e1f20;
+	border-radius: 12px;
+	padding: 16px;
+	overflow-x: auto;
+	margin: 12px 0;
+	border: 1px solid #3c4043;
+}
+
+.message-text code {
+	font-family: 'Google Sans Mono', 'Fira Code', monospace;
+	font-size: 14px;
+}
+
+.message-text :not(pre) > code {
+	background: #2d2d2d;
+	padding: 2px 8px;
+	border-radius: 6px;
+	color: #8ab4f8;
+}
+
+.message-text ul, .message-text ol {
+	margin: 12px 0;
+	padding-left: 24px;
+}
+
+.message-text li {
+	margin-bottom: 8px;
+}
+
+.message-text a {
+	color: #8ab4f8;
+	text-decoration: none;
+}
+
+.message-text a:hover {
+	text-decoration: underline;
+}
+
+/* 底部输入区 */
+.gemini-footer {
+	padding: 16px 24px 24px;
+	background: #131314;
+}
+
+.input-wrapper {
+	max-width: 800px;
+	margin: 0 auto;
+	background: #1e1f20;
+	border: 1px solid #3c4043;
+	border-radius: 28px;
+	display: flex;
+	align-items: flex-end;
+	padding: 8px 8px 8px 20px;
+	transition: border-color 0.2s;
+}
+
+.input-wrapper:focus-within {
+	border-color: #8ab4f8;
+}
+
+.input-wrapper textarea {
+	flex: 1;
+	background: transparent;
+	border: none;
+	outline: none;
+	color: #e3e3e3;
+	font-size: 16px;
+	font-family: inherit;
+	resize: none;
+	max-height: 200px;
+	padding: 8px 0;
+	line-height: 1.5;
+}
+
+.input-wrapper textarea::placeholder {
+	color: #9aa0a6;
+}
+
+.send-btn {
+	width: 40px;
+	height: 40px;
+	border-radius: 50%;
+	border: none;
+	background: #8ab4f8;
+	color: #131314;
+	cursor: pointer;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	transition: all 0.2s;
+	flex-shrink: 0;
+}
+
+.send-btn:hover:not(:disabled) {
+	background: #aecbfa;
+}
+
+.send-btn:disabled {
+	background: #3c4043;
+	color: #5f6368;
+	cursor: not-allowed;
+}
+
+.disclaimer {
+	text-align: center;
+	font-size: 12px;
+	color: #9aa0a6;
+	margin-top: 12px;
+}
+
+/* 滚动条 */
+.gemini-main::-webkit-scrollbar,
+.chat-history::-webkit-scrollbar {
+	width: 8px;
+}
+
+.gemini-main::-webkit-scrollbar-track,
+.chat-history::-webkit-scrollbar-track {
+	background: transparent;
+}
+
+.gemini-main::-webkit-scrollbar-thumb,
+.chat-history::-webkit-scrollbar-thumb {
+	background: #3c4043;
+	border-radius: 4px;
+}
+
+.gemini-main::-webkit-scrollbar-thumb:hover,
+.chat-history::-webkit-scrollbar-thumb:hover {
+	background: #5f6368;
+}
+
+/* 响应式 */
+@media (max-width: 768px) {
+	.sidebar {
+		position: fixed;
+		left: 0;
+		top: 0;
+		height: 100%;
+		z-index: 100;
+		transform: translateX(-100%);
+	}
+	
+	.sidebar:not(.collapsed) {
+		transform: translateX(0);
+	}
+	
+	.welcome-title {
+		font-size: 28px;
+	}
+	
+	.gemini-header {
+		padding: 12px 16px;
+	}
+	
+	.gemini-footer {
+		padding: 12px 16px 20px;
+	}
+}
+</style>
+</html>
+""
